@@ -1,0 +1,18 @@
+[project]
+name = "xhs-price"
+version = "0.1.0"
+description = "抓取小红书笔记图片，用腾讯混元 hy4-flash 视觉识别 + 元宝搜索输出商品原价与特价"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "langchain>=0.3,<1",
+    "langchain-openai>=0.2,<1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-mock>=3",
+]
+
+[tool.uv]
+package = false

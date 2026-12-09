@@ -1,0 +1,37 @@
+# 环境变量与密钥
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# 程序输出：下载的笔记图片（默认 --out images）
+/images/
+/xhs-mcp/images/
+
+# xhs-mcp 运行数据：浏览器 cookies 与 profile（含登录态）
+/xhs-mcp/data/
+
+# AI 助手 / IDE 本地文件
+.trae/
+.workbuddy/
+.screenshots/
+.idea/
+.vscode/
+
+# 系统
+.DS_Store
+
+# 日志
+*.log

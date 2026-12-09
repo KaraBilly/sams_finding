@@ -1,0 +1,11 @@
+.DS_Store
+.venv/
+__pycache__/
+*.pyc
+images/
+xhs-mcp/
+tests/
+.git/
+.env
+.env.*
+!.env.example
