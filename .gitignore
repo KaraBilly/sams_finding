@@ -20,6 +20,10 @@ htmlcov/
 /images/
 /xhs-mcp/images/
 
+# 运行数据与产物：checkpoint / 用量 / 图状态 / HTML 清单
+/data/
+/output/
+
 # xhs-mcp 运行数据：浏览器 cookies 与 profile（含登录态）
 /xhs-mcp/data/
 
