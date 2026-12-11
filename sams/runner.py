@@ -17,7 +17,7 @@ from .tracing import langfuse_enabled
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="山姆降价监控定时任务")
-    parser.add_argument("--no-notify", action="store_true", help="不发飞书通知")
+    parser.add_argument("--no-notify", action="store_true", help="不发通知（飞书 / 邮件）")
     parser.add_argument("--no-refine", action="store_true", help="跳过元宝搜索校准商品名")
     parser.add_argument("--max-images", type=int, default=6, help="命中帖最多分析的图片数")
     args = parser.parse_args()

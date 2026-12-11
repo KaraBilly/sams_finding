@@ -21,6 +21,8 @@ USAGE_LOG = DATA_DIR / "usage.jsonl"
 STATE_DB = DATA_DIR / "state.sqlite"
 
 XHS_MCP_BASE = os.getenv("XHS_MCP_BASE_URL", "http://localhost:18060")
+OLLAMA_BASE = os.getenv("OLLAMA_URL", "http://localhost:11434")
+OLLAMA_TRIAGE_MODEL = os.getenv("OLLAMA_TRIAGE_MODEL", "qwen2.5vl:3b")
 WSA_URL = "https://api.wsa.cloud.tencent.com/SearchPro"
 FEISHU_BASE = "https://open.feishu.cn/open-apis"
 
@@ -29,6 +31,7 @@ MAX_TOTAL_IMAGES = 40
 MAX_ITEMS_PER_IMAGE = 12
 MAX_REFINE = 20
 VISION_WORKERS = 4
+COLLAGE_MIN_TAGS = 3
 
 DROP_WORDS = (
     "降价", "特价", "骨折价", "直降", "discount", "立省", "半价", "清仓",

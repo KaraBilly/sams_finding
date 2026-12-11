@@ -1,6 +1,6 @@
 # 山姆降价监控（sams-finding）
 
-定时抓取小红书上的山姆特价笔记，识别图片里的原价 / 现价，输出 HTML 清单并推送飞书摘要。
+定时抓取小红书上的山姆特价笔记，识别图片里的原价 / 现价，输出 HTML 清单并推送飞书摘要与邮件。
 LangGraph 编排，LLM 服务由 `LLM_PROVIDER` 显式指定（不做回退）。
 
 流程：
@@ -8,9 +8,9 @@ LangGraph 编排，LLM 服务由 `LLM_PROVIDER` 显式指定（不做回退）�
 0. 时间与增量：`date +%s` 取当前时间戳，checkpoint 决定窗口起点，无 checkpoint 则冷启动回看 24h
 1. 数据源：`config/sources.json` 里的账号与关键词，经本机 xiaohongshu-mcp 服务抓取，按 `feed_id` 去重
 2. 判定：标题 / 正文命中降价关键词或「原价 X → 现价 Y」；纯新品、常规标价排除
-3. 图片分析：带 Referer 下载并转 jpg → LLM 视觉识别（原价 / 现价 / 降幅 / 立省，看不清标"待核实"，不编造）→ 元宝搜索校准商品名
+3. 图片分析：带 Referer 下载并转 jpg → 本地轻量模型预筛（价签数 ≥3 的合集图直接跳过）→ LLM 视觉识别（原价 / 现价 / 降幅 / 立省，看不清标"待核实"，不编造）→ 元宝搜索校准商品名
 4. 输出：`output/山姆降价清单_<YYYY-MM-DD_HHMM>.html`，按降幅排序 + 可视化横条
-5. 通知：飞书已配置则发摘要，否则只打印清单路径
+5. 通知：飞书与邮件各自独立发送（邮件正文为摘要、附件为 HTML 清单），未配置则跳过
 
 ## 目录结构
 
@@ -24,11 +24,13 @@ sams/
   sources.py               数据源配置、抓取、降价判定、图片下载
   xhs_client.py            xiaohongshu-mcp HTTP 客户端
   llm.py                   LLM 抽象层（枚举选服务）
+  triage.py                合集图预筛（本地轻量视觉模型数价签）
   vision.py                图片 → 商品与价格条目
   search.py                元宝搜索 + 商品名校准
-  prompts.py               视觉识别 / 校准提示词
+  prompts.py               预筛 / 视觉识别 / 校准提示词
   report.py                HTML 清单渲染
   notify.py                飞书通知与摘要
+  mail.py                  邮件通知（摘要正文 + 清单附件）
   usage.py                 用量记账（JSONL）
   tracing.py               Langfuse 追踪（未配密钥时为空操作）
   utils.py                 时间、数值清洗、JSON 解析、HTTP、并发
@@ -39,7 +41,8 @@ output/                    山姆降价清单_<时间>.html（已 gitignore）
 
 ## 快速开始
 
-前置：本机已运行并登录 xiaohongshu-mcp 服务（默认 `http://localhost:18060`）。
+前置：本机已运行并登录 xiaohongshu-mcp 服务（默认 `http://localhost:18060`）；本机已运行 Ollama 并拉好
+预筛模型（`ollama pull qwen2.5vl:3b`）。
 
 ```bash
 uv venv
@@ -49,16 +52,32 @@ cp .env.example .env        # 填 LLM_PROVIDER 及对应 key / base / model
 vim config/sources.json     # 账号与关键词
 
 .venv/bin/python sams_monitor.py                 # 完整执行
-.venv/bin/python sams_monitor.py --no-notify     # 不发飞书
+.venv/bin/python sams_monitor.py --no-notify     # 不发通知（飞书 / 邮件）
 .venv/bin/python sams_monitor.py --no-refine     # 跳过元宝搜索校准
 .venv/bin/python sams_monitor.py --max-images 8  # 命中帖最多分析的图片数（默认 6）
 ```
 
 配置项见 [.env.example](.env.example)：`LLM_PROVIDER`（`opendesign` / `hunyuan`）+ 对应 key/base/model、
-`TENCENTCLOUD_WSA_APIKEY`（元宝搜索，可选）、`FEISHU_*`（通知，可选）、`LANGFUSE_*`（追踪，可选）、
+`TENCENTCLOUD_WSA_APIKEY`（元宝搜索，可选）、`FEISHU_*`（飞书通知，可选）、
+`SMTP_*`（邮件通知，可选；收件人写在 `.env` 的 `SMTP_TO`，多个用逗号分隔）、`LANGFUSE_*`（追踪，可选）、
+`OLLAMA_URL` / `OLLAMA_TRIAGE_MODEL`（预筛，默认 `http://localhost:11434` + `qwen2.5vl:3b`）、
 `XHS_MCP_BASE_URL` 与 `SAMS_*` 路径覆盖（可选）。
 
 数据源标签：账号按顺序标 `A`、`B`、`C`…，关键词标 `K1`、`K2`…。
+
+## 测试
+
+```bash
+.venv/bin/python -m pytest                       # 全部
+.venv/bin/python -m pytest -m "not integration"  # 只跑单元测试
+.venv/bin/python -m pytest -m integration        # 只跑集成测试
+```
+
+- `tests/unit/`：逐模块单测，外部依赖全部替身。
+- `tests/integration/`：`test_http_service.py` 用本地假服务走真实 HTTP 往返；`test_pipeline.py`、
+  `test_runner.py` 跑真实 LangGraph 与 SqliteSaver，只替身抓取 / 下载 / 识别 / 搜索 / 飞书 / 邮件。
+- 用例不读本机 `.env`，不写项目里的 `data/`、`output/`，也不发外部网络请求（路径由夹具重定向，
+  非回环地址的请求直接报错）。
 
 ## 架构图
 
@@ -76,19 +95,23 @@ flowchart TB
     subgraph CAP["能力层"]
         SOURCES["sources<br/>配置 · 判定 · 下载"]
         XHS["xhs_client<br/>MCP 客户端"]
+        TRIAGE["triage<br/>数价签 · 跳过合集图"]
         VISION["vision<br/>图片 → 条目"]
         SEARCH["search<br/>元宝校准"]
         REPORT["report<br/>HTML 清单"]
         NOTIFYM["notify<br/>飞书摘要"]
+        MAILM["mail<br/>摘要 + 清单附件"]
         LLM["llm<br/>LLM 抽象层"]
         SIDE["usage · tracing<br/>记账与追踪"]
     end
 
     subgraph EXT["外部依赖"]
         MCP[("xiaohongshu-mcp<br/>localhost:18060")]
+        OLLAMA[("Ollama<br/>qwen2.5vl:3b")]
         API[("OpenAI 兼容<br/>chat/completions")]
         WSA[("元宝 SearchPro")]
         FEISHU[("飞书开放平台")]
+        SMTP[("SMTP 邮件服务")]
         STORE[("data/ · output/")]
     end
 
@@ -98,6 +121,8 @@ flowchart TB
     XHS --> MCP
     SOURCES --> MCP
     DOWNLOAD --> SOURCES
+    RECOGNIZE --> TRIAGE
+    TRIAGE --> OLLAMA
     RECOGNIZE --> VISION
     VISION --> LLM
     REFINE --> SEARCH
@@ -107,6 +132,8 @@ flowchart TB
     RENDER --> REPORT
     NOTIFY --> NOTIFYM
     NOTIFYM --> FEISHU
+    NOTIFY --> MAILM
+    MAILM --> SMTP
     COMMIT --> STORE
     GRAPH -.-> SIDE
     LLM -.-> SIDE
@@ -122,9 +149,11 @@ sequenceDiagram
     participant G as LangGraph
     participant X as xhs_client
     participant M as xiaohongshu-mcp
+    participant O as Ollama 预筛
     participant L as LLM 服务
     participant S as 元宝搜索
     participant F as 飞书
+    participant E as 邮件
 
     T->>R: sams_monitor.py [--no-notify --no-refine --max-images]
     R->>R: load_env → LLMClient.from_env 校验（非法即 exit 1）
@@ -140,6 +169,10 @@ sequenceDiagram
     G->>G: select：时间过滤 + feed_id 去重 + 降价判定 + 图片预算
     G->>G: download：带 Referer 下载并转 jpg
     par 4 并发
+        G->>O: is_collage（图片 + TRIAGE_PROMPT，数价签数量）
+        O-->>G: 价签数（≥3 视为合集图，直接跳过）
+    end
+    par 4 并发
         G->>L: recognize_image（图片 + VISION_PROMPT，max_tokens 16384）
         L-->>G: JSON 条目（商品名 / 原价 / 现价 / 待核实）
     end
@@ -151,6 +184,7 @@ sequenceDiagram
     end
     G->>G: render：降幅排序 + 横条 → output/山姆降价清单_YYYY-MM-DD_HHMM.html
     G->>F: notify：飞书文本摘要（未配置则跳过）
+    G->>E: mail：摘要正文 + HTML 清单附件（未配置则跳过）
     G->>G: commit：写回 checkpoint
     G-->>R: final state
     R->>R: Langfuse flush；无 html_path 则 exit 1
@@ -210,6 +244,7 @@ classDiagram
         +str html_path
         +str summary
         +bool notified
+        +bool mailed
         +bool refine
         +bool notify
         +int max_images
@@ -261,6 +296,11 @@ classDiagram
         +recognize_image(path) tuple
     }
 
+    class triage {
+        <<module>>
+        +is_collage(path) bool
+    }
+
     class search {
         <<module>>
         +yuanbao_search(query, max_chars) str
@@ -276,6 +316,11 @@ classDiagram
         <<module>>
         +feishu_send(text) bool
         +build_summary(now, window_start, source_stats, items) str
+    }
+
+    class mail {
+        <<module>>
+        +mail_send(subject, text, attachment) bool
     }
 
     class usage {
@@ -298,10 +343,12 @@ classDiagram
     runner ..> LLMClient : 启动校验
     graph ..> MonitorState : 读写
     graph ..> sources
+    graph ..> triage
     graph ..> vision
     graph ..> search
     graph ..> report
     graph ..> notify
+    graph ..> mail
     graph ..> usage
     sources ..> xhs_client
     vision ..> LLMClient : llm_chat

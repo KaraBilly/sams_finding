@@ -16,11 +16,13 @@ from .config import (
     CHECKPOINT, MAX_REFINE, MAX_TOTAL_IMAGES, OUT_DIR, USAGE_LOG, VISION_WORKERS, WORK_DIR,
 )
 from .llm import LLMClient
+from .mail import mail_send
 from .notify import build_summary, feishu_send
 from .report import build_html
 from .search import refine_item
 from .sources import download_images, fetch_source, judge, load_sources
 from .state import MonitorState
+from .triage import is_collage
 from .usage import usage_summary, usage_totals
 from .utils import fmt_ts, parallel_map
 from .vision import recognize_image
@@ -110,12 +112,18 @@ def route_after_download(state: MonitorState) -> str:
 
 
 def node_recognize(state: MonitorState) -> dict:
-    """3b. LLM 视觉识别：每张图一次调用，4 并发。"""
+    """3b. 预筛掉合集图后做 LLM 视觉识别：每张图一次调用，4 并发。"""
     tasks = [
         (post, Path(path))
         for post in state["posts"]
         for path in state["images"].get(post["id"], [])
     ]
+    if tasks:
+        flags = parallel_map(lambda task: is_collage(task[1]), tasks, VISION_WORKERS)
+        skipped = [path.name for (_, path), flag in zip(tasks, flags) if flag]
+        if skipped:
+            print(f"⏭️  跳过合集图 {len(skipped)} 张：{'、'.join(skipped)}")
+        tasks = [task for task, flag in zip(tasks, flags) if not flag]
     results = parallel_map(lambda task: recognize_image(task[1]), tasks, VISION_WORKERS)
 
     items: list[dict] = []
@@ -219,16 +227,20 @@ def node_render(state: MonitorState) -> dict:
 
 
 def node_notify(state: MonitorState) -> dict:
-    """5. 通知：飞书已开通则发送摘要。"""
+    """5. 通知：飞书与邮件各自独立发送，均未配置则只打印清单路径。"""
     print("—" * 60)
     print(state["summary"])
     print("—" * 60)
     if not state["notify"]:
         print("ℹ️  已跳过通知（--no-notify）")
-        return {"notified": False}
+        return {"notified": False, "mailed": False}
     notified = feishu_send(state["summary"])
     print("✅ 飞书摘要已发送" if notified else "ℹ️  未发送飞书，请直接查看清单文件")
-    return {"notified": notified}
+    subject = f"山姆降价监控 {fmt_ts(state['now'], '%m-%d %H:%M')}"
+    html_path = Path(state["html_path"]) if state["html_path"] else None
+    mailed = mail_send(subject, state["summary"], html_path)
+    print("✅ 邮件已发送" if mailed else "ℹ️  未发送邮件，请直接查看清单文件")
+    return {"notified": notified, "mailed": mailed}
 
 
 def node_commit(state: MonitorState) -> dict:
@@ -245,6 +257,7 @@ def node_commit(state: MonitorState) -> dict:
                 "hits": len(state["hit_posts"]),
                 "items": len(state["items"]),
                 "notified": state["notified"],
+                "mailed": state["mailed"],
                 "usage": usage_totals(),
             },
             ensure_ascii=False,

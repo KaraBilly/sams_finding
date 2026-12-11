@@ -24,6 +24,7 @@ class MonitorState(TypedDict):
     html_path: str
     summary: str
     notified: bool
+    mailed: bool
     refine: bool
     notify: bool
     max_images: int
