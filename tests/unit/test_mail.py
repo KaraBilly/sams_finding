@@ -98,19 +98,21 @@ def test_mail_send_uses_starttls_when_ssl_disabled(monkeypatch, smtp_env, fake_s
     assert server.messages[0]["From"] == "noreply@example.com"
 
 
-def test_mail_send_attaches_html_report(smtp_env, fake_smtp, tmp_path):
+def test_mail_send_renders_html_body_instead_of_attachment(smtp_env, fake_smtp, tmp_path):
     report = tmp_path / "山姆降价清单_2026-12-11_1648.html"
-    report.write_text("<html>清单</html>", encoding="utf-8")
+    report.write_text("<html>清单：瑞士卷</html>", encoding="utf-8")
 
     assert mail.mail_send("主题", "正文", report) is True
 
     (message,) = fake_smtp[0].messages
-    attachments = list(message.iter_attachments())
-    assert len(attachments) == 1
-    assert attachments[0].get_filename() == "山姆降价清单_2026-12-11_1648.html"
-    assert attachments[0].get_content_type() == "text/html"
-    assert attachments[0].get_content_charset() == "utf-8"
-    assert attachments[0].get_content().strip() == "<html>清单</html>"
+    assert message.get_content_type() == "multipart/alternative"
+    assert list(message.iter_attachments()) == []
+    plain, html = message.get_payload()
+    assert plain.get_content_type() == "text/plain"
+    assert plain.get_content().strip() == "正文"
+    assert html.get_content_type() == "text/html"
+    assert html.get_content_charset() == "utf-8"
+    assert html.get_content().strip() == "<html>清单：瑞士卷</html>"
 
 
 def test_mail_send_returns_false_on_smtp_error(smtp_env, monkeypatch):
@@ -128,5 +130,5 @@ def test_mail_send_returns_false_on_invalid_port(monkeypatch, smtp_env, fake_smt
     assert mail.mail_send("主题", "正文") is False
 
 
-def test_mail_send_returns_false_when_attachment_missing(smtp_env, fake_smtp, tmp_path):
+def test_mail_send_returns_false_when_report_missing(smtp_env, fake_smtp, tmp_path):
     assert mail.mail_send("主题", "正文", tmp_path / "不存在.html") is False

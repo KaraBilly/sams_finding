@@ -371,16 +371,16 @@ def test_node_notify_sends_mail_with_subject_and_report(monkeypatch, state_facto
     calls = []
     monkeypatch.setattr(graph, "feishu_send", lambda text: False)
     monkeypatch.setattr(graph, "mail_send",
-                        lambda subject, text, attachment: calls.append((subject, text, attachment)) or True)
+                        lambda subject, text, html_path: calls.append((subject, text, html_path)) or True)
 
     result = graph.node_notify(state_factory(notify=True, summary="摘要",
                                             html_path="/tmp/清单.html"))
 
     assert result == {"notified": False, "mailed": True}
-    subject, text, attachment = calls[0]
+    subject, text, html_path = calls[0]
     assert subject == f"山姆降价监控 {fmt_ts(NOW, '%m-%d %H:%M')}"
     assert text == "摘要"
-    assert attachment == Path("/tmp/清单.html")
+    assert html_path == Path("/tmp/清单.html")
 
 
 def test_node_notify_reports_failure(monkeypatch, state_factory):

@@ -1,4 +1,4 @@
-"""通知：SMTP 发邮件（摘要正文 + HTML 清单附件）；未配置时跳过。"""
+"""通知：SMTP 发邮件（纯文本摘要 + HTML 清单正文）；未配置时跳过。"""
 
 from __future__ import annotations
 
@@ -9,8 +9,11 @@ from email.message import EmailMessage
 from pathlib import Path
 
 
-def mail_send(subject: str, text: str, attachment: Path | None = None) -> bool:
-    """SMTP 已配置则发送邮件，返回是否发送成功；收件人取 SMTP_TO（逗号分隔）。"""
+def mail_send(subject: str, text: str, html_path: Path | None = None) -> bool:
+    """SMTP 已配置则发送邮件，返回是否发送成功；收件人取 SMTP_TO（逗号分隔）。
+
+    html_path 指向的清单会作为 HTML 正文，邮件客户端直接渲染而不是附件。
+    """
     host = os.getenv("SMTP_HOST", "").strip()
     user = os.getenv("SMTP_USER", "").strip()
     password = os.getenv("SMTP_PASSWORD", "").strip()
@@ -26,11 +29,9 @@ def mail_send(subject: str, text: str, attachment: Path | None = None) -> bool:
     message.set_content(text)
 
     try:
-        if attachment is not None:
-            message.add_attachment(
-                Path(attachment).read_text(encoding="utf-8"),
-                subtype="html",
-                filename=Path(attachment).name,
+        if html_path is not None:
+            message.add_alternative(
+                Path(html_path).read_text(encoding="utf-8"), subtype="html"
             )
         port = int(os.getenv("SMTP_PORT", "465"))
         if os.getenv("SMTP_SSL", "true").strip().lower() == "false":

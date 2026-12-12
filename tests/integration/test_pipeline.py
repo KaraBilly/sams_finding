@@ -77,8 +77,8 @@ class Harness:
         self.sent.append(text)
         return True
 
-    def mail_send(self, subject, text, attachment):
-        self.mailed.append((subject, text, attachment))
+    def mail_send(self, subject, text, html_path):
+        self.mailed.append((subject, text, html_path))
         return True
 
 
@@ -129,10 +129,10 @@ def test_full_run_renders_html_notifies_and_commits(harness, state_factory):
     assert final["mailed"] is True
     assert harness.refined == ["瑞士卷", "牛奶"]
     assert "瑞士卷（校准）" in harness.sent[0]
-    subject, mailed_text, attachment = harness.mailed[0]
+    subject, mailed_text, html_path = harness.mailed[0]
     assert subject.startswith("山姆降价监控 ")
     assert mailed_text == harness.sent[0]
-    assert attachment == Path(final["html_path"])
+    assert html_path == Path(final["html_path"])
     assert final["source_stats"] == [
         {"tag": "A", "label": "账号 山姆特价", "new_posts": 1, "hits": 1, "items": 2},
         {"tag": "K1", "label": "关键词「山姆特价」前6篇", "new_posts": 2, "hits": 1, "items": 0},

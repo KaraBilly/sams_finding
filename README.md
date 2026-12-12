@@ -8,9 +8,9 @@ LangGraph 编排，LLM 服务由 `LLM_PROVIDER` 显式指定（不做回退）�
 0. 时间与增量：`date +%s` 取当前时间戳，checkpoint 决定窗口起点，无 checkpoint 则冷启动回看 24h
 1. 数据源：`config/sources.json` 里的账号与关键词，经本机 xiaohongshu-mcp 服务抓取，按 `feed_id` 去重
 2. 判定：标题 / 正文命中降价关键词或「原价 X → 现价 Y」；纯新品、常规标价排除
-3. 图片分析：带 Referer 下载并转 jpg → 本地轻量模型预筛（价签数 ≥3 的合集图直接跳过）→ LLM 视觉识别（原价 / 现价 / 降幅 / 立省，看不清标"待核实"，不编造）→ 元宝搜索校准商品名
+3. 图片分析：带 Referer 下载并转 jpg → 本地轻量模型预筛（价签数 ≥3 的合集图直接跳过）→ LLM 视觉识别（原价 / 现价 / 降幅 / 立省，看不清标"待核实"，不编造；模型判定整图是多宫格合集图时整图丢弃，作为预筛漏网的兜底；品名看不清时用「品类-子品类-备注」顶替）→ 元宝搜索校准商品名
 4. 输出：`output/山姆降价清单_<YYYY-MM-DD_HHMM>.html`，按降幅排序 + 可视化横条
-5. 通知：飞书与邮件各自独立发送（邮件正文为摘要、附件为 HTML 清单），未配置则跳过
+5. 通知：飞书与邮件各自独立发送（邮件正文直接渲染 HTML 清单），未配置则跳过
 
 ## 目录结构
 
@@ -30,7 +30,7 @@ sams/
   prompts.py               预筛 / 视觉识别 / 校准提示词
   report.py                HTML 清单渲染
   notify.py                飞书通知与摘要
-  mail.py                  邮件通知（摘要正文 + 清单附件）
+  mail.py                  邮件通知（纯文本摘要 + HTML 清单正文）
   usage.py                 用量记账（JSONL）
   tracing.py               Langfuse 追踪（未配密钥时为空操作）
   utils.py                 时间、数值清洗、JSON 解析、HTTP、并发
@@ -100,7 +100,7 @@ flowchart TB
         SEARCH["search<br/>元宝校准"]
         REPORT["report<br/>HTML 清单"]
         NOTIFYM["notify<br/>飞书摘要"]
-        MAILM["mail<br/>摘要 + 清单附件"]
+        MAILM["mail<br/>摘要 + HTML 清单正文"]
         LLM["llm<br/>LLM 抽象层"]
         SIDE["usage · tracing<br/>记账与追踪"]
     end
@@ -174,7 +174,7 @@ sequenceDiagram
     end
     par 4 并发
         G->>L: recognize_image（图片 + VISION_PROMPT，max_tokens 16384）
-        L-->>G: JSON 条目（商品名 / 原价 / 现价 / 待核实）
+        L-->>G: JSON（is_collage 合集图标记 + 条目：商品名 / 品类 / 子品类 / 原价 / 现价）
     end
     opt 有降价条目且未 --no-refine
         G->>S: yuanbao_search（品牌 + 原价 / 特价）
@@ -184,7 +184,7 @@ sequenceDiagram
     end
     G->>G: render：降幅排序 + 横条 → output/山姆降价清单_YYYY-MM-DD_HHMM.html
     G->>F: notify：飞书文本摘要（未配置则跳过）
-    G->>E: mail：摘要正文 + HTML 清单附件（未配置则跳过）
+    G->>E: mail：纯文本摘要 + HTML 清单正文（未配置则跳过）
     G->>G: commit：写回 checkpoint
     G-->>R: final state
     R->>R: Langfuse flush；无 html_path 则 exit 1
@@ -293,6 +293,7 @@ classDiagram
     class vision {
         <<module>>
         +image_to_data_url(path) str
+        +fallback_name(raw) str
         +recognize_image(path) tuple
     }
 
@@ -320,7 +321,7 @@ classDiagram
 
     class mail {
         <<module>>
-        +mail_send(subject, text, attachment) bool
+        +mail_send(subject, text, html_path) bool
     }
 
     class usage {

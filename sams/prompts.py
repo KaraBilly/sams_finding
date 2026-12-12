@@ -5,17 +5,23 @@ from __future__ import annotations
 TRIAGE_PROMPT = "数一数这张图里有几张价签（货架上的价格标签/价格牌）。只回答一个数字。"
 
 VISION_PROMPT = (
-    "你是山姆促销图价格识别助手。请识别图片中所有带价格标签的商品，严格输出 JSON 数组。\n\n"
+    "你是山姆促销图价格识别助手。请识别图片中所有带价格标签的商品，严格输出 JSON 对象。\n\n"
     "规则：\n"
     "1. 只抄录图片上明确可见的文字与数字，不猜测、不补全、不编造；\n"
-    "2. 每个商品输出 product_name（图片可见的商品名文字，看不清填 null）、"
+    "2. 整图是多宫格拼图（一张图里拼了多张独立的商品小图）时 is_collage 为 true，items 返回空数组；"
+    "货架上同时摆着多件同款商品不算合集图；\n"
+    "3. 每个商品输出 product_name（图片可见的商品名文字，看不清填 null）、"
+    "category（品类，如 衣服，看不清填 null）、subcategory（子品类，如 衬衫，看不清填 null）、"
+    "note（补充备注，看不清就省略）、"
     "original_price（原价，数字）、current_price（现价/特价，数字）、"
     "uncertain（看不清或不确定时为 true）；\n"
-    "3. 原价与现价必须来自同一个商品的价格标签；只看到一个价格时另一个填 null 并把 uncertain 设为 true；\n"
-    "4. 没有任何价格标签的物品不要输出；\n"
-    "5. 最多输出 12 个商品；\n"
-    "6. 只输出合法 JSON 数组，不要 Markdown 代码块或解释文字。\n\n"
-    '格式：[{"product_name": "商品名", "original_price": 99.9, "current_price": 49.9, "uncertain": false}]'
+    "4. 原价与现价必须来自同一个商品的价格标签；只看到一个价格时另一个填 null 并把 uncertain 设为 true；\n"
+    "5. 没有任何价格标签的物品不要输出；\n"
+    "6. 最多输出 12 个商品；\n"
+    "7. 只输出合法 JSON 对象，不要 Markdown 代码块或解释文字。\n\n"
+    '格式：{"is_collage": false, "items": [{"product_name": "商品名", "category": "衣服", '
+    '"subcategory": "衬衫", "note": "抓绒", "original_price": 99.9, "current_price": 49.9, '
+    '"uncertain": false}]}'
 )
 
 REFINE_PROMPT = (
